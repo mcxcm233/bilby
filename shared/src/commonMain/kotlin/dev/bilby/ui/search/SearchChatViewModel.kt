@@ -65,6 +65,7 @@ class SearchChatViewModel(
     private val settings: SettingsStore,
     /** 展开 b23.tv 短链,即 `BiliClient.resolveRedirect`。 */
     private val resolveShortLink: suspend (String) -> String,
+    agentConfigured: Flow<Boolean> = settings.llmConfig.map { it.isConfigured },
 ) : ViewModel() {
 
     private val _open = Channel<NavKey>(Channel.BUFFERED)
@@ -93,8 +94,7 @@ class SearchChatViewModel(
     }
 
     /** 模型配好了没有。没配时「问助理」和宽屏的助理侧栏都不出现。 */
-    val agentAvailable: StateFlow<Boolean> = settings.llmConfig
-        .map { it.isConfigured }
+    val agentAvailable: StateFlow<Boolean> = agentConfigured
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** 宽屏助理侧栏的开关与宽度;null 是还没读出来。 */

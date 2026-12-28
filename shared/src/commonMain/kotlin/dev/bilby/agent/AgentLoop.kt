@@ -1,6 +1,7 @@
 package dev.bilby.agent
 
 import dev.bilby.BiliLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -31,9 +32,10 @@ import java.io.IOException
  * 也堵不住:思考模型直接拒掉 "required"。
  */
 class AgentLoop(
-    private val llm: LlmStreamer,
+    llm: LlmStreamer,
     private val tools: ToolRegistry,
     private val json: Json,
+    private val selectLlm: () -> LlmStreamer = { llm },
 ) {
 
     /**
@@ -58,6 +60,7 @@ class AgentLoop(
             traces: Map<String, TraceItem>,
         ) -> Unit = { _, _, _ -> },
     ): Flow<AgentEvent> = flow {
+        val llm = selectLlm()
         val seenBvids = priorBvids.toMutableSet()
         val traceByBvid = priorTraces.toMutableMap()
         // 过程里的名字(见 [NameBook])。视频标题取自 traceByBvid,UP 名与合集标题只在本轮攒:
@@ -91,6 +94,7 @@ class AgentLoop(
             val available = if (lastStep) emptyList() else tools.specs
 
             val deltas = runCatching { llm.stream(messages, available).toList() }.getOrElse {
+                if (it is CancellationException) throw it
                 BiliLog.w("LLM 请求失败", it)
                 // **异常原文不上屏。** 这一句原先是 `it.message`,于是搜索结果下面会出现
                 // 「Unable to resolve host "api.example.com"」这种话:读到它的人拿它做不了
@@ -98,7 +102,11 @@ class AgentLoop(
                 // 的三句对齐(这条链路没有 B 站登录态可言,所以只有网络与被拒两档);
                 // 这里写字面量而不是取资源 id,是因为 [AgentEvent.Failed] 带的是字符串,
                 // 换成 StringResource 要一起动 AgentEvent 与 AgentTurn。
-                emit(AgentEvent.Failed(if (it is IOException) "网络不可用" else "请求被拒绝"))
+                emit(AgentEvent.Failed(when (it) {
+                    is ChatGptException -> it.message.orEmpty()
+                    is IOException -> "网络不可用"
+                    else -> "请求被拒绝"
+                }))
                 return@flow
             }
 

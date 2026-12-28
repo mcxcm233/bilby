@@ -245,7 +245,9 @@ fun SettingsScreen(
                             position = position,
                             title = stringResource(Res.string.settings_section_agent),
                             icon = Icons.Outlined.AutoAwesome,
-                            value = state.llm?.let { llm ->
+                            value = if (state.chatGpt?.enabled == true) {
+                                if (state.chatGpt.isConfigured) stringResource(Res.string.settings_configured) else notConfigured
+                            } else state.llm?.let { llm ->
                                 if (llm.isConfigured) {
                                     stringResource(Res.string.settings_configured)
                                 } else {
@@ -553,6 +555,7 @@ internal fun <T> ChoiceRow(
     subtitle: String? = null,
     /** 当前值画在行尾,见 [SettingRow] 的同名参数。 */
     valueAtEnd: Boolean = false,
+    enabled: Boolean = true,
 ) {
     var open by remember { mutableStateOf(false) }
     SettingRow(
@@ -561,7 +564,7 @@ internal fun <T> ChoiceRow(
         title = title,
         subtitle = subtitle,
         value = selected?.let { label(it) },
-        onClick = { open = true },
+        onClick = if (enabled) ({ open = true }) else null,
         valueAtEnd = valueAtEnd,
     )
     if (!open) return

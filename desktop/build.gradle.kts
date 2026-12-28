@@ -181,8 +181,8 @@ compose.desktop {
         nativeDistributions {
             // mpv 的 DLL 在这里,见上面的 bundledAppResources。`run` 与发行包都读这个目录。
             appResourcesRootDir.set(layout.buildDirectory.dir("appResources"))
-            // Compose 默认的 jlink 模块集之外补 jdk.unsupported(sun.misc.Unsafe)。
-            modules("jdk.unsupported")
+            // jdk.httpserver 用于 ChatGPT 登录的本机回调。
+            modules("jdk.unsupported", "jdk.httpserver")
             targetFormats(TargetFormat.Msi)
             packageName = desktopPackageName
             // MSI 的版本号只认 x.y.z,不带 -dev 之类的后缀。

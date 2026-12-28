@@ -84,13 +84,14 @@ class LlmClient internal constructor(
      * 在第 0 步吐出 `thought_signature`、第 1 步才校验签名。走完一轮工具往返,退役模型(404)、
      * 无工具能力的模型和签名透传问题都会当场暴露。
      */
-    suspend fun smokeTest(): Result<Long> = runCatching {
-        val raw = configProvider()
-        val baseUrl = normalizeLlmBaseUrl(raw.baseUrl)
-        val apiKey = raw.apiKey.trim()
-        val model = raw.model.trim()
-        require(baseUrl.isNotEmpty() && apiKey.isNotEmpty() && model.isNotEmpty()) {
-            "缺 base URL、key 或模型"
+    suspend fun smokeTest(streamer: LlmStreamer = this): Result<Long> = smokeTestDetails(streamer).map { it.millis }
+
+    internal suspend fun smokeTestDetails(streamer: LlmStreamer): Result<LlmSmokeResult> = runCatching {
+        if (streamer === this) {
+            val raw = configProvider()
+            require(normalizeLlmBaseUrl(raw.baseUrl).isNotEmpty() && raw.apiKey.isNotBlank() && raw.model.isNotBlank()) {
+                "缺 base URL、key 或模型"
+            }
         }
         val started = System.nanoTime()
         val tools = listOf(SMOKE_TOOL_SPEC)
@@ -99,7 +100,7 @@ class LlmClient internal constructor(
             ChatMessage(role = ChatMessage.ROLE_USER, content = SMOKE_PROMPT),
         )
 
-        val step0 = stream(messages = messages, tools = tools).toList()
+        val step0 = streamer.stream(messages = messages, tools = tools).toList()
         val step0Text = step0.filterIsInstance<LlmDelta.Text>().joinToString("") { it.text }
         val step0Calls = step0.filterIsInstance<LlmDelta.ToolCalls>().flatMap { it.calls }
         val step0Extra = step0.filterIsInstance<LlmDelta.ExtraContent>().lastOrNull()?.content
@@ -122,12 +123,15 @@ class LlmClient internal constructor(
             )
         }
 
-        val step1 = stream(messages = messages, tools = tools).toList()
+        val step1 = streamer.stream(messages = messages, tools = tools).toList()
         val step1Text = step1.filterIsInstance<LlmDelta.Text>().joinToString("") { it.text }
         if (step1Text.isBlank()) {
             error("模型在工具返回后未给出回复")
         }
-        (System.nanoTime() - started) / 1_000_000
+        val tiers = listOf(step0, step1).map { deltas ->
+            deltas.filterIsInstance<LlmDelta.Done>().lastOrNull()?.serviceTier
+        }
+        LlmSmokeResult((System.nanoTime() - started) / 1_000_000, tiers)
     }.onFailure { BiliLog.w("LLM 冒烟测试失败", it) }
 
     /**
@@ -169,7 +173,13 @@ class LlmClient internal constructor(
         }
 
         val config = LlmConfig(baseUrl = baseUrl, apiKey = apiKey, model = model)
-        val request = ChatRequest(model = config.model, messages = messages, tools = tools.ifEmpty { null })
+        val chatMessages = messages.map { message ->
+            val extra = message.extraContent
+            if (extra != null && RESPONSES_HISTORY in extra) {
+                message.copy(extraContent = JsonObject(extra - RESPONSES_HISTORY).takeIf { it.isNotEmpty() })
+            } else message
+        }
+        val request = ChatRequest(model = config.model, messages = chatMessages, tools = tools.ifEmpty { null })
         val url = "${config.baseUrl}/chat/completions"
 
         // DeepSeek 限并发回 429,Gemini 瞬时过载回 503;这两类等几秒重试能自愈,其余错误码不重试。

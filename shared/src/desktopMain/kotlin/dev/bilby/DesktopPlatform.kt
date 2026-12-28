@@ -3,11 +3,14 @@ package dev.bilby
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import dev.bilby.agent.ChatGptConnection
+import dev.bilby.agent.WindowsChatGptConnection
 import dev.bilby.data.db.BilbyDatabase
 import dev.bilby.player.DesktopPlaybackHost
 import dev.bilby.player.NetworkStatus
 import dev.bilby.player.PlaybackHost
 import dev.bilby.update.AppUpdateService
+import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
@@ -41,6 +45,11 @@ class DesktopPlatform(
     override val filesDir: File get() = dataDir
     override val preferencesDir: File get() = File(dataDir, "datastore")
     override val offlineRoot: File get() = File(dataDir, "offline")
+
+    override fun createChatGptConnection(http: () -> HttpClient, json: Json): ChatGptConnection? =
+        if (System.getProperty("os.name").startsWith("Windows")) {
+            WindowsChatGptConnection(filesDir.resolve("chatgpt-session.dat"), http(), json)
+        } else null
 
     /**
      * 桌面一律当作有网、不计费。读 Windows 的网络状态(计费连接、断网通知)要走系统接口,

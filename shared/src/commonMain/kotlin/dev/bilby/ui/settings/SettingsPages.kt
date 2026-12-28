@@ -1151,17 +1151,19 @@ fun AgentSettingsPage(
     onBack: (() -> Unit)?,
     onFetchModels: ((baseUrl: String, apiKey: String) -> Unit)? = null,
     onClearModels: (() -> Unit)? = null,
+    onChatGptAction: ((ChatGptSettingsAction) -> Unit)? = null,
 ) {
     var editing by rememberSaveable { mutableStateOf(false) }
     val clearModels = onClearModels ?: state.llmModelFetcher.clear
     val fetchModels = onFetchModels ?: state.llmModelFetcher.fetch
     SettingsSubPage(stringResource(Res.string.settings_section_agent), onBack, state.loaded) {
+        if (state.chatGpt != null && onChatGptAction != null) ChatGptSettingsGroup(state, onChatGptAction)
         SettingsGroup {
             row { position ->
                 SettingRow(
                     position = position,
                     icon = Icons.Outlined.Api,
-                    title = stringResource(Res.string.settings_agent_config),
+                    title = stringResource(if (state.chatGpt == null) Res.string.settings_agent_config else Res.string.settings_agent_generic),
                     // 只说配没配,不显示遮蔽后的 key:遮蔽只挡眼睛,截图和录屏挡不住。
                     subtitle = state.llm?.let { llm ->
                         if (!llm.isConfigured) {
@@ -1186,7 +1188,20 @@ fun AgentSettingsPage(
                     subtitle = when (val test = state.llmTest) {
                         LlmTest.Idle -> stringResource(Res.string.settings_llm_test_hint)
                         LlmTest.Running -> stringResource(Res.string.settings_llm_test_running)
-                        is LlmTest.Ok -> stringResource(Res.string.settings_llm_test_ok, test.millis)
+                        is LlmTest.Ok -> {
+                            val duration = stringResource(Res.string.settings_llm_test_ok, test.millis)
+                            val tiers = test.serviceTiers.map { tier ->
+                                when (tier) {
+                                    "fast", "priority" -> stringResource(Res.string.settings_chatgpt_tier_fast)
+                                    "default" -> stringResource(Res.string.settings_chatgpt_tier_standard)
+                                    null -> stringResource(Res.string.settings_chatgpt_tier_unreported)
+                                    else -> tier
+                                }
+                            }.distinct()
+                            if (tiers.isEmpty()) duration else "$duration\n${stringResource(
+                                Res.string.settings_chatgpt_test_tiers, tiers.joinToString(" / "),
+                            )}"
+                        }
                         is LlmTest.Failed -> test.message
                     },
                     onClick = onSmokeTest,

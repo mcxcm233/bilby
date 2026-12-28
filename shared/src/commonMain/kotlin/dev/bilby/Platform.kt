@@ -1,10 +1,13 @@
 package dev.bilby
 
 import androidx.room.RoomDatabase
+import dev.bilby.agent.ChatGptConnection
 import dev.bilby.data.db.BilbyDatabase
 import dev.bilby.player.NetworkStatus
 import dev.bilby.player.PlaybackHost
 import dev.bilby.update.AppUpdateService
+import io.ktor.client.HttpClient
+import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
@@ -45,4 +48,6 @@ interface Platform {
      * 挑哪个附件、怎么安装归各平台,见 [dev.bilby.update.GithubUpdateService]。
      */
     val updater: AppUpdateService?
+
+    fun createChatGptConnection(http: () -> HttpClient, json: Json): ChatGptConnection? = null
 }

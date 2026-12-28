@@ -93,8 +93,10 @@ sealed interface LlmDelta {
     data class Text(val text: String) : LlmDelta
     data class ToolCalls(val calls: List<ToolCall>) : LlmDelta
     data class ExtraContent(val content: JsonObject) : LlmDelta
-    data class Done(val finishReason: String?) : LlmDelta
+    data class Done(val finishReason: String?, val serviceTier: String? = null) : LlmDelta
 }
+
+internal data class LlmSmokeResult(val millis: Long, val serviceTiers: List<String?>)
 
 @Serializable
 data class LlmModelInfo(

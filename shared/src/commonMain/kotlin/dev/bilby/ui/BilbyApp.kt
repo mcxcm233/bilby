@@ -3073,6 +3073,7 @@ private fun SearchPane(
                     container.agentLoop,
                     container.settings,
                     resolveShortLink = container.biliClient::resolveRedirect,
+                    agentConfigured = container.agentAvailable,
                 )
             }
         },
@@ -3404,6 +3405,7 @@ private fun SettingsPageRoute(
             onLlmChange = vm::saveLlm,
             onSmokeTest = vm::smokeTestLlm,
             onBack = onBack,
+            onChatGptAction = vm::handleChatGptAction,
         )
 
         SettingsSection.Privacy -> {
@@ -3484,6 +3486,9 @@ private fun rememberSettingsViewModel(container: AppContainer): SettingsViewMode
                 followRepository = container.followRepository,
                 collectionProgressStore = container.collectionProgressStore,
                 favRepository = container.favRepository,
+                chatGpt = container.chatGptConnection,
+                currentLlm = container::currentLlm,
+                listChatGptModels = container::listChatGptModels,
             )
         }
     },
@@ -5230,9 +5235,7 @@ private fun VideoPane(
     )
     val panelPrefs by remember(container) { container.settings.sidePanel(SidePanelId.VideoTabs) }
         .collectAsStateWithLifecycle(initialValue = SideSheetPrefs())
-    val agentAvailable by remember(container) {
-        container.settings.llmConfig.map { it.isConfigured }
-    }.collectAsStateWithLifecycle(initialValue = false)
+    val agentAvailable by container.agentAvailable.collectAsStateWithLifecycle(initialValue = false)
 
     // 评论用 aid 作 oid,要等视频详情回来才知道 —— 但**不能拿它卡住整页**。
     //

@@ -2,6 +2,8 @@ package dev.bilby
 
 import dev.bilby.agent.AgentLoop
 import dev.bilby.agent.LlmClient
+import dev.bilby.agent.LlmStreamer
+import dev.bilby.agent.OpenAiResponsesClient
 import dev.bilby.agent.ToolRegistry
 import dev.bilby.agent.createBiliTools
 import dev.bilby.api.BiliClient
@@ -50,6 +52,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -283,6 +287,35 @@ class AppContainer(
         LlmClient(httpClient, json) { settings.llmConfig.first() }
     }
 
+    private val openAiHttpClient by lazy {
+        HttpClient(OkHttp) {
+            followRedirects = false
+            expectSuccess = false
+            install(HttpTimeout) { requestTimeoutMillis = 30_000 }
+        }
+    }
+
+    val chatGptConnection by lazy { platform.createChatGptConnection({ openAiHttpClient }, json) }
+
+    private val responsesClient by lazy {
+        chatGptConnection?.let { OpenAiResponsesClient(openAiHttpClient, json, it) }
+    }
+
+    val agentAvailable by lazy {
+        val connection = chatGptConnection
+        if (connection == null) settings.llmConfig.map { it.isConfigured }
+        else combine(settings.llmConfig, connection.state) { generic, chatGpt ->
+            if (chatGpt.enabled) chatGpt.isConfigured else generic.isConfigured
+        }
+    }
+
+    fun currentLlm(): LlmStreamer {
+        val state = chatGptConnection?.state?.value
+        return if (state?.enabled == true) requireNotNull(responsesClient).streamer(state.activeAccount) else llmClient
+    }
+
+    suspend fun listChatGptModels(clientId: String) = requireNotNull(responsesClient).listModels(clientId)
+
     private val toolRegistry: ToolRegistry by lazy {
         ToolRegistry(
             createBiliTools(searchRepository, videoRepository, spaceRepository, commentRepository, biliClient)
@@ -290,6 +323,6 @@ class AppContainer(
     }
 
     /** 无状态:每次调用都是新的一轮,不跨轮携带任何东西(DESIGN 3.1)。 */
-    val agentLoop: AgentLoop by lazy { AgentLoop(llmClient, toolRegistry, json) }
+    val agentLoop: AgentLoop by lazy { AgentLoop(llmClient, toolRegistry, json, ::currentLlm) }
 
 }

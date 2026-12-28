@@ -24,6 +24,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.bilby.agent.ChatGptConnection
+import dev.bilby.agent.ChatGptConnectionState
+import dev.bilby.agent.ChatGptException
+import dev.bilby.agent.LlmStreamer
 import dev.bilby.data.CodecPreference
 import dev.bilby.data.ContentFilterPrefs
 import dev.bilby.agent.LlmClient
@@ -39,7 +43,9 @@ import dev.bilby.player.hardwareDecodableCodecIds
 import dev.bilby.player.VideoCodecId
 import dev.bilby.ui.errorTextRes
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +60,11 @@ data class SettingsUiState(
     val llmTest: LlmTest = LlmTest.Idle,
     val llmModels: LlmModelsState = LlmModelsState.Idle,
     val llmModelFetcher: LlmModelFetcher = LlmModelFetcher(),
+    val chatGpt: ChatGptConnectionState? = null,
+    val chatGptBusy: Boolean = false,
+    val chatGptSigningIn: Boolean = false,
+    val chatGptError: String? = null,
+    val chatGptModels: LlmModelsState = LlmModelsState.Idle,
     /**
      * DataStore 那一批值到齐了没有。**没到齐之前不画任何一行。**
      *
@@ -165,6 +176,9 @@ class SettingsViewModel(
     private val followRepository: FollowRepository? = null,
     private val collectionProgressStore: CollectionProgressStore? = null,
     private val favRepository: FavRepository? = null,
+    private val chatGpt: ChatGptConnection? = null,
+    private val currentLlm: () -> LlmStreamer = { llmClient },
+    private val listChatGptModels: suspend (String) -> List<LlmModelInfo> = { emptyList() },
 ) : ViewModel() {
 
     /**
@@ -209,20 +223,27 @@ class SettingsViewModel(
      * "成功",而那时配置可能已经改过了。
      */
     fun smokeTestLlm() {
-        if (_state.value.llmTest is LlmTest.Running) return
+        if (_state.value.llmTest is LlmTest.Running || _state.value.chatGptBusy) return
+        val usingChatGpt = chatGpt?.state?.value?.enabled == true
+        val streamer = currentLlm()
         _state.update { it.copy(llmTest = LlmTest.Running) }
-        viewModelScope.launch {
-            val result = llmClient.smokeTest()
+        llmTestJob = viewModelScope.launch {
+            val result = llmClient.smokeTestDetails(streamer)
+            ensureActive()
             _state.update {
                 it.copy(
                     llmTest = result.fold(
-                        onSuccess = { millis -> LlmTest.Ok(millis) },
+                        onSuccess = { test ->
+                            LlmTest.Ok(test.millis, if (usingChatGpt) test.serviceTiers else emptyList())
+                        },
                         onFailure = { error -> LlmTest.Failed(error.message ?: "请求失败") },
                     ),
                 )
             }
         }
     }
+
+    private var llmTestJob: Job? = null
 
     /**
      * 拉取当前对话框所填接口地址与 key 下的可用模型清单(`GET /models`)。
@@ -251,6 +272,59 @@ class SettingsViewModel(
     }
 
     private var modelsJob: Job? = null
+
+    private var chatGptJob: Job? = null
+
+    fun handleChatGptAction(action: ChatGptSettingsAction) {
+        val connection = chatGpt ?: return
+        if (action == ChatGptSettingsAction.CancelLogin) {
+            chatGptJob?.cancel()
+            return
+        }
+        if (chatGptJob?.isActive == true) return
+        chatGptJob = viewModelScope.launch {
+            val loadingModels = action is ChatGptSettingsAction.LoadModels
+            val signingIn = action is ChatGptSettingsAction.SignIn
+            _state.update {
+                it.copy(
+                    chatGptBusy = true,
+                    chatGptSigningIn = signingIn,
+                    chatGptError = null,
+                    chatGptModels = if (loadingModels) LlmModelsState.Loading else LlmModelsState.Idle,
+                )
+            }
+            try {
+                when (action) {
+                    is ChatGptSettingsAction.SignIn -> connection.signIn(action.clientId, action.requestConsent)
+                    is ChatGptSettingsAction.SelectAccount -> connection.selectAccount(action.clientId)
+                    is ChatGptSettingsAction.SignOut -> connection.signOut(action.clientId)
+                    is ChatGptSettingsAction.SetEnabled -> connection.setEnabled(action.enabled)
+                    is ChatGptSettingsAction.SelectModel -> connection.selectModel(action.clientId, action.model)
+                    is ChatGptSettingsAction.SaveInferenceOptions ->
+                        connection.saveInferenceOptions(action.clientId, action.model, action.options)
+                    is ChatGptSettingsAction.LoadModels -> {
+                        val models = listChatGptModels(action.clientId)
+                        _state.update { it.copy(chatGptModels = LlmModelsState.Loaded(models)) }
+                    }
+                    ChatGptSettingsAction.CancelLogin -> Unit
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val message = when (failure) {
+                    is ChatGptException -> failure.message.orEmpty()
+                    is java.io.IOException -> "无法连接 OpenAI，请检查网络后重试"
+                    else -> "ChatGPT 设置操作失败，请重试"
+                }
+                _state.update {
+                    if (loadingModels) it.copy(chatGptModels = LlmModelsState.Failed(message))
+                    else it.copy(chatGptError = message)
+                }
+            } finally {
+                _state.update { it.copy(chatGptBusy = false, chatGptSigningIn = false) }
+            }
+        }
+    }
 
     private val _state = MutableStateFlow(
         SettingsUiState(
@@ -289,6 +363,21 @@ class SettingsViewModel(
         _state.update { it.copy(hardwareCodecIds = hardwareDecodableCodecIds) }
         viewModelScope.launch {
             settings.llmConfig.collect { llm -> _state.update { it.copy(llm = llm) } }
+        }
+        if (chatGpt != null) viewModelScope.launch {
+            chatGpt.state.collect { connection ->
+                val previous = _state.value.chatGpt
+                val changedProvider = connection.enabled != (previous?.enabled == true)
+                val changedAccount = connection.enabled && connection.activeAccount != previous?.activeAccount
+                val shouldResetTest = changedProvider || changedAccount
+                if (shouldResetTest) llmTestJob?.cancel()
+                _state.update {
+                    it.copy(
+                        chatGpt = connection,
+                        llmTest = if (shouldResetTest) LlmTest.Idle else it.llmTest,
+                    )
+                }
+            }
         }
         viewModelScope.launch {
             settings.playerPrefs.collect { prefs ->
@@ -898,11 +987,11 @@ fun CodecPreference.requiredCodecId(): Int? = when (this) {
     CodecPreference.Av1 -> VideoCodecId.AV1
 }
 
-/** 冒烟测试的状态。成功时只给耗时:能回就说明配置是对的,内容不需要看。 */
+/** 冒烟测试的状态。官方接口还显示两次请求的实际速度档。 */
 sealed interface LlmTest {
     data object Idle : LlmTest
     data object Running : LlmTest
-    data class Ok(val millis: Long) : LlmTest
+    data class Ok(val millis: Long, val serviceTiers: List<String?> = emptyList()) : LlmTest
     data class Failed(val message: String) : LlmTest
 }
 
