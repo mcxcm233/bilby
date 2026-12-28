@@ -19,6 +19,16 @@ Bilby is a lightweight, high-performance bilibili client for Android and Windows
 
 Built around Material Design with a responsive layout, it is tailored for both mouse and keyboard on desktop and touch on mobile. There is no recommendation feed, no persistent related videos, and no unread badges—everything shown comes from creators you follow and your own searches.
 
+## Windows ChatGPT branch changes
+
+This branch is based on `NihilDigit/bilby` `v1.4.2`. **ChatGPT** implemented the Windows changes below on December 28, 2026. The branch uses the upstream GPL-3.0 license. [Upstream version](https://github.com/NihilDigit/bilby/tree/v1.4.2) · [License](LICENSE)
+
+- Adds Sign in with ChatGPT to the assistant settings. With the user's permission, the assistant uses an eligible ChatGPT plan through the official OpenAI Responses API to help find bilibili videos.
+- Supports ChatGPT account and model selection. Reasoning effort and Fast mode are saved per account and model. Reasoning levels use English labels, and the connection test displays the service tier reported by the API.
+- Encrypts locally stored ChatGPT credentials with Windows DPAPI and supports signing out.
+
+The assistant sends the search query, current conversation, and search tool results to OpenAI. Start a new conversation after switching accounts or providers to clear the previous context. The installation links below point to upstream releases.
+
 ## Feed and library
 
 Shows videos, posts, and articles from creators you follow in chronological order, with no recommendation feed. The library brings together history, watch later, favourites, and offline cache, with an optional Night Mode whitelist.
