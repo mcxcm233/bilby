@@ -10,6 +10,7 @@
          startForeground 会直接抛异常。用途只是让下载中的进程别被回收,见
          offline/OfflineDownloadService。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- enableOnBackInvokedCallback 是预测式返回的开关。不开这一条,系统仍走旧的
@@ -87,6 +88,14 @@
             android:name="dev.bilby.offline.OfflineDownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name="dev.bilby.agent.AndroidChatGptSignInService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keep the on-device OAuth callback reachable during a user-initiated ChatGPT sign-in in the system browser." />
+        </service>
 
     </application>
 

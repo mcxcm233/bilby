@@ -6,6 +6,7 @@ import androidx.core.net.toUri
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import dev.bilby.agent.AndroidChatGptCredentials
+import dev.bilby.agent.AndroidChatGptSignInService
 import dev.bilby.agent.ChatGptConnection
 import dev.bilby.agent.OpenAiChatGptConnection
 import dev.bilby.data.db.BilbyDatabase
@@ -52,8 +53,8 @@ class AndroidPlatform(context: Context) : Platform {
 
     override val updater: AppUpdateService = ReleaseNoticeService()
 
-    override fun createChatGptConnection(http: () -> HttpClient, json: Json): ChatGptConnection =
-        OpenAiChatGptConnection(
+    override fun createChatGptConnection(http: () -> HttpClient, json: Json): ChatGptConnection {
+        val connection = OpenAiChatGptConnection(
             file = appContext.noBackupFilesDir.resolve("chatgpt-session.dat"),
             http = http(),
             json = json,
@@ -64,5 +65,15 @@ class AndroidPlatform(context: Context) : Platform {
             },
             protect = AndroidChatGptCredentials::protect,
             unprotect = AndroidChatGptCredentials::unprotect,
+            browserTimeoutMillis = 300_000,
+            browserTimeoutMessage = "未收到浏览器授权回调。如果使用代理，请将 127.0.0.1 设为直连后重新登录。",
         )
+        return object : ChatGptConnection by connection {
+            override suspend fun signIn(clientId: String?, requestConsent: Boolean) {
+                AndroidChatGptSignInService.keepCallbackAvailable(appContext) {
+                    connection.signIn(clientId, requestConsent)
+                }
+            }
+        }
+    }
 }

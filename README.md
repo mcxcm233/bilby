@@ -26,6 +26,7 @@ Bilby 是一款轻量、高性能的 bilibili 客户端，支持 Android 与 Win
 - 在助理设置中加入「使用 ChatGPT 登录」。获用户授权后，助理通过 OpenAI 官方 Responses API 使用符合资格的 ChatGPT 套餐，辅助检索 B 站视频。
 - 支持选择 ChatGPT 账号和模型，按账号和模型保存思考强度与快速模式。思考强度档位使用英文，连接测试显示接口报告的实际服务档位。
 - Android 使用 Android Keystore，Windows 使用 DPAPI 加密保存在本机的 ChatGPT 凭据。两端均支持退出登录。
+- Android 在浏览器授权时通过前台服务保持手机本机回调可用，最多等待五分钟。使用代理时，请让 `127.0.0.1` 走直连。
 - 保留启动时的上游新版本提醒和「关于」里的手动检查。新版本弹窗显示版本说明，可关闭或在启动提示中忽略该版本。应用内下载和安装更新已移除。
 - Android `arm64-v8a` 安装包显示为「Bilby ChatGPT」，使用独立包名 `dev.bilby.chatgpt`，可与上游 Android 版同时安装。
 

@@ -26,6 +26,7 @@ This branch is based on `NihilDigit/bilby` `v1.4.2`. **ChatGPT** implemented the
 - Adds Sign in with ChatGPT to the assistant settings. With the user's permission, the assistant uses an eligible ChatGPT plan through the official OpenAI Responses API to help find bilibili videos.
 - Supports ChatGPT account and model selection. Reasoning effort and Fast mode are saved per account and model. Reasoning levels use English labels, and the connection test displays the service tier reported by the API.
 - Stores ChatGPT credentials locally, encrypted with Android Keystore on Android and DPAPI on Windows. Both platforms support signing out.
+- On Android, a foreground service keeps the local callback available for up to five minutes during browser sign-in. If you use a proxy, configure `127.0.0.1` to connect directly.
 - Checks for new upstream versions at startup and on the About page. The prompt displays release notes with a Close button and an Ignore this version option at startup. In-app update downloads and installation are removed.
 - The Android `arm64-v8a` APK appears as Bilby ChatGPT. It uses the package ID `dev.bilby.chatgpt` so it can be installed alongside upstream Bilby.
 

@@ -1,5 +1,6 @@
 <resources>
     <string name="app_name">Bilby</string>
+    <string name="chatgpt_authorization_notification">Waiting for ChatGPT authorization</string>
     <string name="action_back">Back</string>
     <string name="action_cancel">Cancel</string>
     <string name="nav_already_here">Already on this page</string>

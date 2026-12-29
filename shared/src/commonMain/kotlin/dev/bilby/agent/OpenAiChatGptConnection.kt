@@ -46,6 +46,8 @@ internal class OpenAiChatGptConnection(
     private val openBrowser: suspend (String) -> Unit,
     private val protect: (ByteArray) -> ByteArray,
     private val unprotect: (ByteArray) -> ByteArray,
+    private val browserTimeoutMillis: Long = 180_000,
+    private val browserTimeoutMessage: String = "ChatGPT 登录等待超时，请重试",
 ) : ChatGptConnection {
     private val mutex = Mutex()
     private val loginMutex = Mutex()
@@ -188,9 +190,9 @@ internal class OpenAiChatGptConnection(
             } catch (_: Exception) {
                 throw ChatGptException("无法打开默认浏览器，请检查系统的浏览器设置")
             }
-            return withTimeoutOrNull(180_000) {
+            return withTimeoutOrNull(browserTimeoutMillis) {
                 listener.await { uri -> handleCallback(uri, listener.redirectUri, state, account?.clientId) }
-            } ?: throw ChatGptException("ChatGPT 登录等待超时，请重试")
+            } ?: throw ChatGptException(browserTimeoutMessage)
         }
     }
 
