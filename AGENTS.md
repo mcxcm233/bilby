@@ -18,6 +18,7 @@ Authoritative rules live in `README.md` (contributing section):
 
 ## Collaboration & Device Control
 
+- Record user-visible changes to the ChatGPT fork in both `README.md` and `README.en.md` when updating the fork branch.
 - **Propose first** for product copy, redesigned business logic, or architecture changes (Wait for approval before writing code). **Bug fixes and mechanical work** go straight in.
 - **Device control (`adb`)** is used only when the owner asks in the current session. When asked for a screenshot, take the screenshot only — never rebuild, reinstall, or relaunch the foreground activity.
 

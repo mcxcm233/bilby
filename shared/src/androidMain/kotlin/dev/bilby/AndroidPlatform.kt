@@ -1,8 +1,13 @@
 package dev.bilby
 
 import android.content.Context
+import android.content.Intent
+import androidx.core.net.toUri
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import dev.bilby.agent.AndroidChatGptCredentials
+import dev.bilby.agent.ChatGptConnection
+import dev.bilby.agent.OpenAiChatGptConnection
 import dev.bilby.data.db.BilbyDatabase
 import dev.bilby.offline.HeartbeatFlushWorker
 import dev.bilby.offline.OfflineDownloadService
@@ -10,8 +15,12 @@ import dev.bilby.player.AndroidNetworkStatus
 import dev.bilby.player.AndroidPlaybackHost
 import dev.bilby.player.NetworkStatus
 import dev.bilby.player.PlaybackHost
-import dev.bilby.update.AndroidAppUpdater
 import dev.bilby.update.AppUpdateService
+import dev.bilby.update.ReleaseNoticeService
+import io.ktor.client.HttpClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
 import java.io.File
 
 class AndroidPlatform(context: Context) : Platform {
@@ -41,5 +50,19 @@ class AndroidPlatform(context: Context) : Platform {
 
     override fun scheduleHeartbeatFlush() = HeartbeatFlushWorker.enqueue(appContext)
 
-    override val updater: AppUpdateService = AndroidAppUpdater(appContext)
+    override val updater: AppUpdateService = ReleaseNoticeService()
+
+    override fun createChatGptConnection(http: () -> HttpClient, json: Json): ChatGptConnection =
+        OpenAiChatGptConnection(
+            file = appContext.noBackupFilesDir.resolve("chatgpt-session.dat"),
+            http = http(),
+            json = json,
+            openBrowser = { url ->
+                withContext(Dispatchers.Main) {
+                    appContext.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            },
+            protect = AndroidChatGptCredentials::protect,
+            unprotect = AndroidChatGptCredentials::unprotect,
+        )
 }

@@ -1,8 +1,5 @@
 package dev.bilby.agent
 
-import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
-import com.sun.jna.platform.win32.Crypt32Util
 import dev.bilby.BiliLog
 import io.ktor.client.HttpClient
 import io.ktor.client.request.forms.submitForm
@@ -12,7 +9,6 @@ import io.ktor.http.URLBuilder
 import io.ktor.http.isSuccess
 import io.ktor.http.parameters
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,10 +23,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import java.awt.Desktop
 import java.io.File
 import java.math.BigInteger
-import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
 import java.nio.file.Files
@@ -44,20 +38,23 @@ import java.time.Instant
 import java.util.Base64
 import java.util.UUID
 
-/** OpenAI 的本地开源客户端授权。凭据由 Windows DPAPI 按当前用户保护。 */
-internal class WindowsChatGptConnection(
+/** OpenAI 的本地开源客户端授权。浏览器和凭据加密由平台提供。 */
+internal class OpenAiChatGptConnection(
     private val file: File,
     private val http: HttpClient,
     private val json: Json,
+    private val openBrowser: suspend (String) -> Unit,
+    private val protect: (ByteArray) -> ByteArray,
+    private val unprotect: (ByteArray) -> ByteArray,
 ) : ChatGptConnection {
     private val mutex = Mutex()
     private val loginMutex = Mutex()
     private val random = SecureRandom()
     private var loadFailed = false
     private var saved = if (file.isFile) {
-        runCatching { json.decodeFromString<Connections>(Crypt32Util.cryptUnprotectData(file.readBytes()).decodeToString()) }
+        runCatching { json.decodeFromString<Connections>(unprotect(file.readBytes()).decodeToString()) }
             .getOrElse {
-                BiliLog.w("无法读取 Windows 保护的 ChatGPT 凭据")
+                BiliLog.w("无法读取本机加密的 ChatGPT 凭据")
                 loadFailed = true
                 Connections()
             }
@@ -168,14 +165,7 @@ internal class WindowsChatGptConnection(
         verifier: String,
     ): Grant {
         val state = randomValue()
-        val listener = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val redirect = "http://127.0.0.1:${listener.address.port}$CALLBACK_PATH"
-        val pending = CompletableDeferred<Grant>()
-        try {
-            listener.createContext(CALLBACK_PATH) { exchange ->
-                handleCallback(exchange, redirect, state, account?.clientId, pending)
-            }
-            listener.start()
+        ChatGptLoopback(CALLBACK_PATH).use { listener ->
             val url = URLBuilder("$ISSUER/api/accounts/authorize").apply {
                 parameters.append("client_id", account?.clientId ?: DYNAMIC_CLIENT)
                 parameters.append("ext_agent_host_id", hostId)
@@ -184,7 +174,7 @@ internal class WindowsChatGptConnection(
                 if (requestConsent) parameters.append("prompt", "consent")
                 parameters.append("scope", SCOPES)
                 parameters.append("response_type", "code")
-                parameters.append("redirect_uri", redirect)
+                parameters.append("redirect_uri", listener.redirectUri)
                 parameters.append("resource", RESOURCE)
                 parameters.append("state", state)
                 parameters.append("nonce", nonce)
@@ -192,67 +182,55 @@ internal class WindowsChatGptConnection(
                 parameters.append("code_challenge", encode(MessageDigest.getInstance("SHA-256").digest(verifier.encodeToByteArray())))
             }.buildString()
             try {
-                Desktop.getDesktop().browse(URI(url))
+                openBrowser(url)
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
-                throw ChatGptException("无法打开默认浏览器，请检查 Windows 的默认浏览器设置")
+                throw ChatGptException("无法打开默认浏览器，请检查系统的浏览器设置")
             }
-            return withTimeoutOrNull(180_000) { pending.await() }
-                ?: throw ChatGptException("ChatGPT 登录等待超时，请重试")
-        } finally {
-            listener.stop(0)
+            return withTimeoutOrNull(180_000) {
+                listener.await { uri -> handleCallback(uri, listener.redirectUri, state, account?.clientId) }
+            } ?: throw ChatGptException("ChatGPT 登录等待超时，请重试")
         }
     }
 
     private fun handleCallback(
-        exchange: HttpExchange,
+        uri: URI,
         redirect: String,
         state: String,
         existingClientId: String?,
-        pending: CompletableDeferred<Grant>,
-    ) {
-        exchange.use {
-            if (exchange.requestMethod != "GET" || exchange.requestURI.path != CALLBACK_PATH) {
-                exchange.reply(404, "Not found")
-                return
-            }
-            val query = try {
-                exchange.requestURI.rawQuery.orEmpty().split('&').filter { '=' in it }.groupBy(
-                    { URLDecoder.decode(it.substringBefore('='), Charsets.UTF_8) },
-                    { URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8) },
-                )
-            } catch (_: IllegalArgumentException) {
-                exchange.reply(400, "Invalid sign-in response")
-                return
-            }
-            val returnedState = query["state"]?.singleOrNull().orEmpty()
-            val issuer = query["iss"]?.singleOrNull()
-            if (!MessageDigest.isEqual(state.encodeToByteArray(), returnedState.encodeToByteArray()) ||
-                ("iss" in query && issuer != ISSUER)
-            ) {
-                exchange.reply(400, "Invalid sign-in response")
-                return
-            }
-            val cancellation = query["error"]?.singleOrNull()
-            val code = query["code"]?.singleOrNull()
-            val issuedClientId = query["client_id"]?.singleOrNull()
-            val clientId = issuedClientId ?: existingClientId
-            if (cancellation != null || code.isNullOrBlank() || clientId.isNullOrBlank() || clientId == DYNAMIC_CLIENT ||
-                ("client_id" in query && issuedClientId == null) ||
-                (existingClientId != null && existingClientId != clientId)
-            ) {
-                try {
-                    exchange.reply(400, "Sign-in was not completed. Return to Bilby and try again.")
-                } finally {
-                    pending.completeExceptionally(ChatGptException("ChatGPT 登录未完成或授权已取消"))
-                }
-                return
-            }
-            try {
-                exchange.reply(200, "Return to Bilby to finish signing in. You can close this tab.")
-            } finally {
-                pending.complete(Grant(code, clientId, redirect))
-            }
+    ): ChatGptLoopback.Reply<Grant> {
+        val invalid = ChatGptLoopback.Reply<Grant>(400, "Invalid sign-in response")
+        val query = try {
+            uri.rawQuery.orEmpty().split('&').filter { '=' in it }.groupBy(
+                { URLDecoder.decode(it.substringBefore('='), Charsets.UTF_8.name()) },
+                { URLDecoder.decode(it.substringAfter('='), Charsets.UTF_8.name()) },
+            )
+        } catch (_: IllegalArgumentException) {
+            return invalid
         }
+        val returnedState = query["state"]?.singleOrNull().orEmpty()
+        val issuer = query["iss"]?.singleOrNull()
+        if (!MessageDigest.isEqual(state.encodeToByteArray(), returnedState.encodeToByteArray()) ||
+            ("iss" in query && issuer != ISSUER)
+        ) return invalid
+
+        val code = query["code"]?.singleOrNull()
+        val issuedClientId = query["client_id"]?.singleOrNull()
+        val clientId = issuedClientId ?: existingClientId
+        if ("error" in query || code.isNullOrBlank() || clientId.isNullOrBlank() || clientId == DYNAMIC_CLIENT ||
+            ("client_id" in query && issuedClientId == null) ||
+            (existingClientId != null && existingClientId != clientId)
+        ) {
+            return ChatGptLoopback.Reply(
+                400, "Sign-in was not completed. Return to Bilby and try again.",
+                Result.failure(ChatGptException("ChatGPT 登录未完成或授权已取消")),
+            )
+        }
+        return ChatGptLoopback.Reply(
+            200, "Return to Bilby to finish signing in. You can close this tab.",
+            Result.success(Grant(code, clientId, redirect)),
+        )
     }
 
     private suspend fun tokenRequest(fields: Map<String, String>, clientId: String): JsonObject {
@@ -339,11 +317,11 @@ internal class WindowsChatGptConnection(
         ?: throw ChatGptException("没有这个 ChatGPT 连接，请重新登录")
 
     private fun save(next: Connections) {
-        if (loadFailed) throw ChatGptException("无法解锁本机 ChatGPT 凭据，请使用原 Windows 账户")
+        if (loadFailed) throw ChatGptException("无法解锁本机 ChatGPT 凭据")
         val directory = Files.createDirectories(file.toPath().parent)
         val temp = Files.createTempFile(directory, "chatgpt-", ".tmp")
         try {
-            Files.write(temp, Crypt32Util.cryptProtectData(json.encodeToString(next).encodeToByteArray()))
+            Files.write(temp, protect(json.encodeToString(next).encodeToByteArray()))
             Files.move(temp, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             Files.deleteIfExists(temp)
@@ -437,13 +415,4 @@ internal class WindowsChatGptConnection(
             "refresh_token_invalidated", "refresh_token_reused",
         )
     }
-}
-
-private fun HttpExchange.reply(status: Int, message: String) {
-    responseHeaders.set("Content-Type", "text/plain; charset=UTF-8")
-    responseHeaders.set("Cache-Control", "no-store")
-    responseHeaders.set("Referrer-Policy", "no-referrer")
-    val body = message.encodeToByteArray()
-    sendResponseHeaders(status, body.size.toLong())
-    responseBody.use { it.write(body) }
 }

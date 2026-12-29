@@ -19,15 +19,19 @@ Bilby is a lightweight, high-performance bilibili client for Android and Windows
 
 Built around Material Design with a responsive layout, it is tailored for both mouse and keyboard on desktop and touch on mobile. There is no recommendation feed, no persistent related videos, and no unread badges—everything shown comes from creators you follow and your own searches.
 
-## Windows ChatGPT branch changes
+## Bilby ChatGPT branch changes
 
-This branch is based on `NihilDigit/bilby` `v1.4.2`. **ChatGPT** implemented the Windows changes below on December 28, 2026. The branch uses the upstream GPL-3.0 license. [Upstream version](https://github.com/NihilDigit/bilby/tree/v1.4.2) · [License](LICENSE)
+This branch is based on `NihilDigit/bilby` `v1.4.2`. **ChatGPT** implemented the Android and Windows changes below. The branch uses the upstream GPL-3.0 license. [Upstream version](https://github.com/NihilDigit/bilby/tree/v1.4.2) · [License](LICENSE)
 
 - Adds Sign in with ChatGPT to the assistant settings. With the user's permission, the assistant uses an eligible ChatGPT plan through the official OpenAI Responses API to help find bilibili videos.
 - Supports ChatGPT account and model selection. Reasoning effort and Fast mode are saved per account and model. Reasoning levels use English labels, and the connection test displays the service tier reported by the API.
-- Encrypts locally stored ChatGPT credentials with Windows DPAPI and supports signing out.
+- Stores ChatGPT credentials locally, encrypted with Android Keystore on Android and DPAPI on Windows. Both platforms support signing out.
+- Checks for new upstream versions at startup and on the About page. The prompt displays release notes with a Close button and an Ignore this version option at startup. In-app update downloads and installation are removed.
+- The Android `arm64-v8a` APK appears as Bilby ChatGPT. It uses the package ID `dev.bilby.chatgpt` so it can be installed alongside upstream Bilby.
 
 The assistant sends the search query, current conversation, and search tool results to OpenAI. Start a new conversation after switching accounts or providers to clear the previous context. The installation links below point to upstream releases.
+
+To build the Android APK locally, use JDK 21 and Android SDK 37.1 and run `./gradlew assembleRelease -PbilbyVersion=1.4.2` from the repository root. The `arm64-v8a` APK is at `app/build/outputs/apk/release/app-arm64-v8a-release.apk`.
 
 ## Feed and library
 

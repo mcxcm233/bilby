@@ -19,15 +19,19 @@ Bilby 是一款轻量、高性能的 bilibili 客户端，支持 Android 与 Win
 
 遵循 Material Design 设计规范，采用响应式布局，兼顾桌面键鼠与移动端触控体验。不设推荐流、常驻相关推荐与未读红点，内容仅来自关注与主动检索。
 
-## Windows ChatGPT 分支改动
+## Bilby ChatGPT 分支改动
 
-本分支基于 `NihilDigit/bilby` 的 `v1.4.2`，以下 Windows 改动由 **ChatGPT 制作**（2026-12-28）。分支沿用上游的 GPL-3.0 许可证。[上游版本](https://github.com/NihilDigit/bilby/tree/v1.4.2) · [许可证](LICENSE)
+本分支基于 `NihilDigit/bilby` 的 `v1.4.2`，以下 Android 和 Windows 改动由 **ChatGPT 制作**。分支沿用上游的 GPL-3.0 许可证。[上游版本](https://github.com/NihilDigit/bilby/tree/v1.4.2) · [许可证](LICENSE)
 
 - 在助理设置中加入「使用 ChatGPT 登录」。获用户授权后，助理通过 OpenAI 官方 Responses API 使用符合资格的 ChatGPT 套餐，辅助检索 B 站视频。
 - 支持选择 ChatGPT 账号和模型，按账号和模型保存思考强度与快速模式。思考强度档位使用英文，连接测试显示接口报告的实际服务档位。
-- 使用 Windows DPAPI 加密保存在本机的 ChatGPT 凭据，支持退出登录。
+- Android 使用 Android Keystore，Windows 使用 DPAPI 加密保存在本机的 ChatGPT 凭据。两端均支持退出登录。
+- 保留启动时的上游新版本提醒和「关于」里的手动检查。新版本弹窗显示版本说明，可关闭或在启动提示中忽略该版本。应用内下载和安装更新已移除。
+- Android `arm64-v8a` 安装包显示为「Bilby ChatGPT」，使用独立包名 `dev.bilby.chatgpt`，可与上游 Android 版同时安装。
 
 助理会将本次搜索的问题、当前会话和检索工具的结果发给 OpenAI。切换账号或接口后，先开一个「新会话」可以清空前文。下文的安装链接指向上游发行版。
+
+本地构建 Android 安装包可使用 JDK 21 和 Android SDK 37.1，在仓库根目录运行 `./gradlew assembleRelease -PbilbyVersion=1.4.2`。`arm64-v8a` 安装包位于 `app/build/outputs/apk/release/app-arm64-v8a-release.apk`。
 
 ## 订阅与媒体库
 

@@ -1690,7 +1690,7 @@ fun AboutSettingsPage(
     }
     val shown = dialogUpdate
     if (updater != null && shown != null) {
-        UpdateDialog(updater = updater, update = shown, onDismiss = { dialogUpdate = null })
+        UpdateDialog(update = shown, onDismiss = { dialogUpdate = null })
     }
 }
 

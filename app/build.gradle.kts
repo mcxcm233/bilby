@@ -51,7 +51,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.bilby"
+        applicationId = "dev.bilby.chatgpt"
         minSdk = 29
         targetSdk = 37
         versionCode = releaseVersionCode

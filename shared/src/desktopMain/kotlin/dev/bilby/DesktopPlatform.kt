@@ -3,8 +3,9 @@ package dev.bilby
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.sun.jna.platform.win32.Crypt32Util
 import dev.bilby.agent.ChatGptConnection
-import dev.bilby.agent.WindowsChatGptConnection
+import dev.bilby.agent.OpenAiChatGptConnection
 import dev.bilby.data.db.BilbyDatabase
 import dev.bilby.player.DesktopPlaybackHost
 import dev.bilby.player.NetworkStatus
@@ -20,19 +21,22 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import java.awt.Desktop
 import java.io.File
+import java.net.URI
 
 /**
  * 桌面上的 [Platform]。数据放在用户目录下的一个文件夹里,Windows 上是 `%APPDATA%\Bilby`。
  *
  * @param container 播放服务要从容器取仓库,而容器由这个平台对象构造,只能延后求值。
- * @param updater 应用内更新。实现在 :desktop 里:它要读安装包启动器写的属性、在退出时拉起
- *   更新脚本,这些都是打包入口的事。
  */
-internal fun desktopDataDir(): File =
-    (System.getenv("APPDATA")?.let(::File) ?: File(System.getProperty("user.home")))
-        .resolve(if (System.getenv("APPDATA") != null) "Bilby" else ".bilby")
+internal fun desktopDataDir(): File {
+    val appData = System.getenv("APPDATA")?.let(::File)
+    val profile = System.getProperty("bilby.desktop.profile", "Bilby")
+    return (appData ?: File(System.getProperty("user.home")))
+        .resolve(if (appData != null) profile else ".${profile.lowercase()}")
         .apply { mkdirs() }
+}
 
 class DesktopPlatform(
     container: () -> AppContainer,
@@ -48,7 +52,14 @@ class DesktopPlatform(
 
     override fun createChatGptConnection(http: () -> HttpClient, json: Json): ChatGptConnection? =
         if (System.getProperty("os.name").startsWith("Windows")) {
-            WindowsChatGptConnection(filesDir.resolve("chatgpt-session.dat"), http(), json)
+            OpenAiChatGptConnection(
+                file = filesDir.resolve("chatgpt-session.dat"),
+                http = http(),
+                json = json,
+                openBrowser = { Desktop.getDesktop().browse(URI(it)) },
+                protect = { Crypt32Util.cryptProtectData(it) },
+                unprotect = { Crypt32Util.cryptUnprotectData(it) },
+            )
         } else null
 
     /**

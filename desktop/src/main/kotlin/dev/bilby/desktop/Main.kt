@@ -40,7 +40,7 @@ import dev.bilby.ui.player.LocalWindowFullscreen
 import dev.bilby.ui.player.LocalDesktopPip
 import dev.bilby.ui.theme.BilbyTheme
 import dev.bilby.ui.theme.SystemReducedMotion
-import dev.bilby.update.DesktopAppUpdater
+import dev.bilby.update.ReleaseNoticeService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -84,7 +84,7 @@ fun main(args: Array<String>) {
     )
     useBundledMpvRuntime()
     lateinit var container: AppContainer
-    val updater = DesktopAppUpdater.create()
+    val updater = ReleaseNoticeService(checksOnStartup = isPackaged && !isDebug && !versionName.endsWith("-dev"))
     val platform = DesktopPlatform(container = { container }, updater = updater)
     val instance = SingleInstance.claimOrForward(platform.filesDir, args.toList()) ?: exitProcess(0)
     container = AppContainer(platform)
@@ -124,8 +124,6 @@ fun main(args: Array<String>) {
                 .onFailure { BiliLog.w("退出时停止播放失败", it) }
             exitApplication()
         }
-        // 更新脚本已经在等这个进程退出,由它替换文件后再把应用拉起来。
-        LaunchedEffect(updater) { updater.exitRequests.collect { quit() } }
         var windowVisible by remember { mutableStateOf(true) }
         BilbyWindow(
             onCloseRequest = quit,

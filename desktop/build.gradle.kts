@@ -152,6 +152,7 @@ compose.desktop {
         // 应用内更新据此在 Windows Installer 的登记里判断自己是否由 MSI 安装
         jvmArgs += "-Dbilby.upgrade-code=$msiUpgradeUuid"
         providers.gradleProperty("bilbyDebug").orNull?.let { jvmArgs += "-Dbilby.debug=$it" }
+        providers.gradleProperty("bilbyDesktopProfile").orNull?.let { jvmArgs += "-Dbilby.desktop.profile=$it" }
         // AOT 缓存里不存机器码。JDK 25 会把训练时生成的调用适配代码与桩代码一并存进 app.aot,
         // 换一台机器也不核对 CPU 特性:CI runner 支持 AVX-512,缓存里的适配代码用了 EVEX 指令,
         // 装到不支持的 CPU(例如 12 代酷睿)上随机报 EXCEPTION_ILLEGAL_INSTRUCTION,崩在
@@ -181,8 +182,7 @@ compose.desktop {
         nativeDistributions {
             // mpv 的 DLL 在这里,见上面的 bundledAppResources。`run` 与发行包都读这个目录。
             appResourcesRootDir.set(layout.buildDirectory.dir("appResources"))
-            // jdk.httpserver 用于 ChatGPT 登录的本机回调。
-            modules("jdk.unsupported", "jdk.httpserver")
+            modules("jdk.unsupported")
             targetFormats(TargetFormat.Msi)
             packageName = desktopPackageName
             // MSI 的版本号只认 x.y.z,不带 -dev 之类的后缀。

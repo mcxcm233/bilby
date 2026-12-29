@@ -11,10 +11,6 @@
          offline/OfflineDownloadService。 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- 设置页的手动更新:下完 APK 后拉起系统安装器。没有这条,startActivity 会被
-         PackageInstaller 直接拒绝。它不是后台静默安装 —— 装不装仍然由系统的安装确认页
-         问用户。 -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- enableOnBackInvokedCallback 是预测式返回的开关。不开这一条,系统仍走旧的
          onBackPressed 通路,NavDisplay 的 predictivePopTransitionSpec 拿不到手势进度,
@@ -92,10 +88,6 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- 应用内更新的安装结果回调,见 AndroidAppUpdater。PendingIntent 显式指向它,不导出。 -->
-        <receiver
-            android:name="dev.bilby.update.UpdateInstallReceiver"
-            android:exported="false" />
     </application>
 
 </manifest>
